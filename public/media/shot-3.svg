@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405" viewBox="0 0 720 405">
+  <rect width="720" height="405" fill="#141a23"/>
+  <rect x="40" y="140" width="640" height="190" rx="10" fill="#0b0f14" stroke="#253041"/>
+  <text x="64" y="185" fill="#f3f4f6" font-family="system-ui, sans-serif" font-size="18">Plan: Monthly | Bound Device: Pixel 7</text>
+  <text x="64" y="225" fill="#9ca3af" font-family="system-ui, sans-serif" font-size="15">Token v2 Ed25519 verified · 1 key per device</text>
+  <text x="36" y="64" fill="#f3f4f6" font-family="system-ui, sans-serif" font-size="22" font-weight="600">3. Device-Bound Account License</text>
+</svg>

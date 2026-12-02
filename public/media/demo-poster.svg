@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <rect width="1280" height="720" fill="#141a23"/>
+  <rect x="40" y="40" width="1200" height="640" rx="16" fill="#0b0f14" stroke="#253041" stroke-width="2"/>
+  <text x="640" y="340" fill="#f3f4f6" font-family="system-ui, sans-serif" font-size="36" font-weight="600" text-anchor="middle">Nivash Touch Macro — Demo Video Slot (16:9)</text>
+  <text x="640" y="395" fill="#9ca3af" font-family="system-ui, sans-serif" font-size="22" text-anchor="middle">Set NEXT_PUBLIC_DEMO_VIDEO_URL to enable playback</text>
+</svg>
