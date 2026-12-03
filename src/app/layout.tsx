@@ -1,4 +1,4 @@
-import { Layers3, CircleUserRound } from "lucide-react";
+import { Layers3, CircleUserRound, Bot } from "lucide-react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -25,7 +25,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <Link href="/pricing">Pricing</Link>
               <Link href="/setup">Setup</Link>
               <Link href="/faq">FAQ</Link>
-              <Link href="/assistant">Assistant</Link>
               <Link href="/account" className="account-link"><CircleUserRound size={16} />Account</Link>
             </nav>
           </header>
@@ -40,6 +39,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <p>Not affiliated with or endorsed by the game&apos;s publisher.</p>
           </footer>
         </div>
+        <Link href="/assistant" className="fab-assistant" aria-label="AI Support Assistant" title="AI Support Assistant">
+          <Bot size={22} aria-hidden="true" />
+        </Link>
       </body>
     </html>
   );

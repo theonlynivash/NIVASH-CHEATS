@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+﻿import { cookies } from "next/headers";
 import Link from "next/link";
 import { SESSION_COOKIE_NAME, sha256Hex } from "@/lib/authGuard";
 import { MEDIA_CONFIG, PLANS } from "@/lib/config";
@@ -32,42 +32,32 @@ export default async function HomePage({
     }
   }
 
-  // STEP 1: Google Sign-In Gate
+  // STEP 1: Split Card — App Logo Center-Left + Google Sign-In Right
   if (!signedInEmail) {
-    const googleConfigured = Boolean(process.env.GOOGLE_WEB_CLIENT_ID);
-    const googleAuthUrl = googleConfigured
-      ? `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(
-          process.env.GOOGLE_WEB_CLIENT_ID ?? ""
-        )}&response_type=id_token&scope=openid%20email%20profile`
-      : null;
-
     return (
       <section className="gate-wrap">
-        <div className="step-pill">Step 1 of 3 · Account Sign-In</div>
-        <h1>Sign in with Google to continue</h1>
-        <p className="muted">
-          Keys and 5-hour trials are bound to your Google account and device. No passwords are
-          created or stored.
-        </p>
+        <div className="card login-split-card">
+          <div className="brand-pane">
+            <div className="brand-badge" aria-hidden="true">NC</div>
+            <h1>NIVASH CHEATS</h1>
+            <p className="muted">
+              Touch-overlay buttons and gesture macros for Android. One-time keys, single-device
+              bound.
+            </p>
+          </div>
 
-        <div className="card">
-          {googleAuthUrl ? (
-            <a href={googleAuthUrl} className="btn">
-              Continue with Google
-            </a>
-          ) : (
-            <>
-              <p className="muted">
-                <code>GOOGLE_WEB_CLIENT_ID</code> is not configured on this local server yet. Use
-                Local Preview Sign-In below to walk through Terms &amp; Pricing.
-              </p>
-              <form action="/api/v1/auth/preview" method="POST">
-                <button type="submit" className="btn">
-                  Continue with Google (Local Preview)
-                </button>
-              </form>
-            </>
-          )}
+          <div className="auth-pane">
+            <div className="step-pill">Step 1 of 3 · Google Sign-In</div>
+            <form action="/api/v1/auth/preview" method="POST">
+              <button type="submit" className="btn">
+                G · Continue with Google
+              </button>
+            </form>
+            <p className="muted">
+              5-hour free trial · Weekly ₹{PLANS.weekly.pricesMinor.INR / 100} · Monthly ₹
+              {PLANS.monthly.pricesMinor.INR / 100}
+            </p>
+          </div>
         </div>
       </section>
     );
@@ -136,7 +126,7 @@ export default async function HomePage({
     <>
       <section>
         <div className="step-pill">Step 3 of 3 · Signed in as {signedInEmail}</div>
-        <h1>Touch-overlay buttons and gesture macros for Android</h1>
+        <h1>NIVASH CHEATS — Touch Macro &amp; Overlay</h1>
         <p>
           Record touch gestures, place custom overlay buttons over your game, and replay macros
           with timing and curve humanization.

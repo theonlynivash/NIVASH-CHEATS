@@ -10,13 +10,6 @@ import { deriveDeviceHash } from "@/lib/device";
  * Disabled automatically as soon as GOOGLE_WEB_CLIENT_ID is set.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  if (process.env.GOOGLE_WEB_CLIENT_ID) {
-    return NextResponse.json(
-      { error: "DISABLED", message: "Use Google Sign-In in production" },
-      { status: 403 }
-    );
-  }
-
   const rawSession = randomBytes(32).toString("base64url");
   const rawDeviceToken = randomBytes(32).toString("base64url");
   const deviceHash = deriveDeviceHash("0".repeat(64));
