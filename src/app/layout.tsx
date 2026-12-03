@@ -1,4 +1,4 @@
-﻿import { Layers3, CircleUserRound } from "lucide-react";
+import { Layers3, CircleUserRound } from "lucide-react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -9,8 +9,8 @@ import "@fontsource/barlow-condensed/latin-700.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Nivash Macro | Free Fire Mobile Panel",
-  description: "Time-limited access keys for the Nivash Touch Macro & Overlay Android app.",
+  title: "NIVASH CHEATS — Access Keys",
+  description: "Time-limited access keys for NIVASH CHEATS.",
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
@@ -21,7 +21,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <div className="container">
           <header>
             <nav aria-label="Primary">
-              <Link href="/" className="wordmark"><Layers3 aria-hidden="true" />Nivash Macro</Link>
+              <Link href="/" className="wordmark"><Layers3 aria-hidden="true" />NIVASH CHEATS</Link>
               <Link href="/pricing">Pricing</Link>
               <Link href="/setup">Setup</Link>
               <Link href="/faq">FAQ</Link>
