@@ -33,7 +33,7 @@ export default async function DeveloperDashboardPage({
   const sp = await searchParams;
   const tab = sp.tab ?? "stats";
 
-  const [statsRes, buyersRes, reportsRes] = await Promise.all([
+  const [statsRes, buyersRes, reportsRes, releasesRes] = await Promise.all([
     pool.query<{
       total_accounts: string;
       active_keys: string;
@@ -64,13 +64,26 @@ export default async function DeveloperDashboardPage({
       id: string;
       event_type: string;
       created_at: Date;
-      meta_json: Record<string, unknown>;
     }>(
-      `SELECT id::text, event_type, created_at, meta_json
+      `SELECT id::text, event_type, created_at
        FROM audit_logs
        ORDER BY id DESC
        LIMIT 50`
     ),
+    pool.query<{
+      id: string;
+      version_code: number;
+      version_name: string;
+      download_url: string;
+      release_notes: string;
+      force_update: boolean;
+      created_at: Date;
+    }>(
+      `SELECT id, version_code, version_name, download_url, release_notes, force_update, created_at
+       FROM app_releases
+       ORDER BY version_code DESC, created_at DESC
+       LIMIT 20`
+    ).catch(() => ({ rows: [] })),
   ]);
 
   const stats = statsRes.rows[0];
@@ -89,6 +102,9 @@ export default async function DeveloperDashboardPage({
         </a>
         <a href="/dev?tab=reports" className={tab === "reports" ? "btn" : "btn btn-secondary"}>
           Reports
+        </a>
+        <a href="/dev?tab=releases" className={tab === "releases" ? "btn" : "btn btn-secondary"}>
+          Releases
         </a>
         <a href="/dev?tab=reviews" className={tab === "reviews" ? "btn" : "btn btn-secondary"}>
           Reviews
@@ -149,6 +165,52 @@ export default async function DeveloperDashboardPage({
             </ul>
           )}
         </div>
+      ) : null}
+
+      {tab === "releases" ? (
+        <>
+          <form action="/api/v1/version" method="POST" className="card">
+            <h2>Publish New App Version</h2>
+            <label htmlFor="versionCode">Version Code (integer, e.g. 2)</label>
+            <input id="versionCode" name="versionCode" type="number" min={1} defaultValue={2} required />
+
+            <label htmlFor="versionName">Version Name (e.g. 2.1)</label>
+            <input id="versionName" name="versionName" type="text" defaultValue="2.1" required />
+
+            <label htmlFor="downloadUrl">APK Download URL (https://...)</label>
+            <input id="downloadUrl" name="downloadUrl" type="url" required />
+
+            <label htmlFor="releaseNotes">Release Notes</label>
+            <input id="releaseNotes" name="releaseNotes" type="text" placeholder="Bug fixes and macro improvements" />
+
+            <label className="check-item">
+              <input type="checkbox" name="forceUpdate" />
+              <span>Force update (users must update before using older build)</span>
+            </label>
+
+            <button type="submit" className="btn">
+              Publish Release
+            </button>
+          </form>
+
+          <div className="card">
+            <h2>Published Releases</h2>
+            {releasesRes.rows.length === 0 ? (
+              <p className="muted">No releases published yet.</p>
+            ) : (
+              <ul>
+                {releasesRes.rows.map((rel) => (
+                  <li key={rel.id}>
+                    <strong>v{rel.version_name}</strong> (code {rel.version_code}){" "}
+                    {rel.force_update ? "· FORCED " : ""}·{" "}
+                    <a href={rel.download_url}>Download APK</a> ·{" "}
+                    <span className="muted">{rel.release_notes}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
       ) : null}
 
       {tab === "reviews" ? (
