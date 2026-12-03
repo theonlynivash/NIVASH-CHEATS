@@ -1,14 +1,7 @@
-import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  authError,
-  DEVICE_TOKEN_HEADER,
-  requireSessionAndDevice,
-  sha256Hex,
-  verifyKeyFourWay,
-} from "@/lib/authGuard";
-import { LIMITS, PLANS } from "@/lib/config";
+import { authError } from "@/lib/authGuard";
+import { LIMITS, PLANS, type PlanId } from "@/lib/config";
 import { getPool } from "@/lib/db";
 import { deriveDeviceHash } from "@/lib/device";
 import { checkRateLimit, extractClientIp, hashIp } from "@/lib/rateLimit";
@@ -16,15 +9,11 @@ import { signTokenV2, verifyTokenV2 } from "@/lib/tokens";
 
 const RefreshSchema = z.object({
   token: z.string().min(20),
-  deviceId: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
+  deviceId: z.string().regex(/^[a-f0-9]{64}$/i, "Valid deviceId required"),
 });
 
-// Pure uptime healthcheck — idempotent, never rotates tokens, never cached
 export async function GET(): Promise<NextResponse> {
-  return NextResponse.json(
-    { ok: true },
-    { status: 200, headers: { "Cache-Control": "no-store" } }
-  );
+  return NextResponse.json({ ok: true }, { status: 200, headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
@@ -60,54 +49,65 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return authError("SESSION_INVALID", "Invalid or tampered token signature", 401);
   }
 
-  if (parsed.data.deviceId) {
-    const requestedHash = deriveDeviceHash(parsed.data.deviceId);
-    if (requestedHash !== tokenPayload.d) {
-      return authError("DEVICE_MISMATCH", "deviceId does not match token", 403);
-    }
+  const deviceHash = deriveDeviceHash(parsed.data.deviceId);
+  if (deviceHash !== tokenPayload.d) {
+    return authError("DEVICE_MISMATCH", "deviceId does not match token", 403);
   }
 
-  // Four-way check: 1) session valid, 2) deviceHash matches session, 3) account owns key, 4) binding & plan active
-  const auth = await requireSessionAndDevice(req, tokenPayload.d);
-  if (!auth.ok) return auth.res;
-
-  if (tokenPayload.a !== auth.ctx.accountId) {
-    return authError("ACCOUNT_MISMATCH", "Token account does not match session", 403);
-  }
-
-  const fourWay = await verifyKeyFourWay(tokenPayload.k, auth.ctx);
-  if (!fourWay.ok) return fourWay.res;
-
-  const newDeviceToken = randomBytes(32).toString("base64url");
-  await getPool().query(
-    `UPDATE device_sessions SET device_token_hash = $1 WHERE id = $2`,
-    [sha256Hex(newDeviceToken), auth.ctx.sessionId]
+  const res = await getPool().query<{
+    id: string;
+    owner_account_id: string;
+    plan: PlanId;
+    status: string;
+    expires_at: Date | null;
+    bound_device_hash: string | null;
+    binding_active: boolean | null;
+  }>(
+    `SELECT k.id, k.owner_account_id, k.plan, k.status, k.expires_at,
+            b.device_hash AS bound_device_hash, b.active AS binding_active
+     FROM keys k
+     LEFT JOIN bindings b ON b.key_id = k.id
+     WHERE k.id = $1`,
+    [tokenPayload.k]
   );
 
-  const planSpec = PLANS[fourWay.key.plan];
+  const row = res.rows[0];
+  if (!row) return authError("KEY_NOT_FOUND", "Key does not exist", 404);
+  if (row.owner_account_id !== tokenPayload.a) {
+    return authError("ACCOUNT_MISMATCH", "Key belongs to another account", 403);
+  }
+  if (row.status === "revoked") {
+    return authError("KEY_REVOKED", "Key was revoked", 403);
+  }
+  if (!row.binding_active || row.bound_device_hash !== deviceHash) {
+    return authError("BINDING_MISMATCH", "Key is bound to another device", 409);
+  }
+  if (row.status !== "active" || !row.expires_at || row.expires_at.getTime() <= Date.now()) {
+    return authError("PLAN_EXPIRED", "Plan has expired", 403);
+  }
+
+  const planSpec = PLANS[row.plan];
   const nowSec = Math.floor(Date.now() / 1000);
-  const expSec = Math.floor(fourWay.key.expiresAt.getTime() / 1000);
+  const expSec = Math.floor(row.expires_at.getTime() / 1000);
 
   const freshToken = signTokenV2({
-    a: auth.ctx.accountId,
-    k: fourWay.key.keyId,
-    d: auth.ctx.deviceHash,
-    p: fourWay.key.plan,
+    a: row.owner_account_id,
+    k: row.id,
+    d: deviceHash,
+    p: row.plan,
     f: [...planSpec.features],
     iat: nowSec,
     exp: expSec,
     g: planSpec.graceSec,
   });
 
-  const res = NextResponse.json(
+  return NextResponse.json(
     {
       token: freshToken,
-      expiresAt: fourWay.key.expiresAt.toISOString(),
-      plan: fourWay.key.plan,
+      expiresAt: row.expires_at.toISOString(),
+      plan: row.plan,
       features: planSpec.features,
     },
     { status: 200, headers: { "Cache-Control": "no-store" } }
   );
-  res.headers.set(DEVICE_TOKEN_HEADER, newDeviceToken);
-  return res;
 }

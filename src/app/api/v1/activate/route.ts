@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { authError, requireSessionAndDevice } from "@/lib/authGuard";
+import { authError } from "@/lib/authGuard";
 import { LIMITS, PLANS, type PlanId } from "@/lib/config";
 import { withTransaction } from "@/lib/db";
 import { deriveDeviceHash } from "@/lib/device";
@@ -11,8 +11,9 @@ import { signTokenV2 } from "@/lib/tokens";
 
 const ActivateSchema = z.object({
   key: z.string().min(8).max(64),
-  deviceId: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
-  integrityToken: z.string().min(1),
+  deviceId: z.string().regex(/^[a-f0-9]{64}$/i, "Valid deviceId required"),
+  deviceLabel: z.string().trim().min(1).max(64).optional(),
+  integrityToken: z.string().min(1).optional(),
 });
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
@@ -37,23 +38,24 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const expectedDeviceHash = parsed.data.deviceId ? deriveDeviceHash(parsed.data.deviceId) : undefined;
-  const auth = await requireSessionAndDevice(req, expectedDeviceHash);
-  if (!auth.ok) return auth.res;
+  const deviceHash = deriveDeviceHash(parsed.data.deviceId);
+  const deviceLabel = parsed.data.deviceLabel ?? "Android Device";
 
-  const accOk = await checkRateLimit(`activate:acc:${auth.ctx.accountId}`, LIMITS.ACTIVATE_RATE_MAX_PER_MIN, 60);
-  if (!accOk) {
+  const devOk = await checkRateLimit(`activate:dev:${deviceHash}`, LIMITS.ACTIVATE_RATE_MAX_PER_MIN, 60);
+  if (!devOk) {
     return NextResponse.json({ error: "RATE_LIMITED", message: "Too many activation attempts" }, { status: 429 });
   }
 
-  // Play Integrity required at activation; log verdict, do not hard-fail in release 1 unless strict
-  const integrity = await verifyPlayIntegrity(parsed.data.integrityToken, auth.ctx.deviceHash);
-  const integrityStatus = integrity.ok ? "passed" : `warn:${integrity.reason ?? "failed"}`;
-  if (!integrity.ok && process.env.PLAY_INTEGRITY_STRICT === "true") {
-    return NextResponse.json(
-      { error: "INTEGRITY_FAILED", message: integrity.reason ?? "Play Integrity check failed" },
-      { status: 403 }
-    );
+  let integrityStatus = "not_provided";
+  if (parsed.data.integrityToken) {
+    const integrity = await verifyPlayIntegrity(parsed.data.integrityToken, deviceHash);
+    integrityStatus = integrity.ok ? "passed" : `warn:${integrity.reason ?? "failed"}`;
+    if (!integrity.ok && process.env.PLAY_INTEGRITY_STRICT === "true") {
+      return NextResponse.json(
+        { error: "INTEGRITY_FAILED", message: integrity.reason ?? "Play Integrity check failed" },
+        { status: 403 }
+      );
+    }
   }
 
   const hashed = hashKey(parsed.data.key);
@@ -86,9 +88,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (!row) {
       return { kind: "error" as const, res: authError("KEY_NOT_FOUND", "Invalid license key", 404) };
     }
-    if (row.owner_account_id !== auth.ctx.accountId) {
-      return { kind: "error" as const, res: authError("ACCOUNT_MISMATCH", "Key belongs to another account", 403) };
-    }
     if (row.status === "revoked") {
       return { kind: "error" as const, res: authError("KEY_REVOKED", "Key has been revoked", 403) };
     }
@@ -96,8 +95,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const planSpec = PLANS[row.plan];
     let expiresAt = row.expires_at;
 
-    // Different device already bound -> 409 with server-side 30-day rebind eligibility
-    if (row.binding_active && row.bound_device_hash && row.bound_device_hash !== auth.ctx.deviceHash) {
+    // Different device already bound -> 409 refuse multi-device login
+    if (row.binding_active && row.bound_device_hash && row.bound_device_hash !== deviceHash) {
       const lastChange = row.last_rebound_at ?? row.bound_at ?? new Date(0);
       const nextRebindMs = lastChange.getTime() + LIMITS.REBIND_COOLDOWN_DAYS * 86400 * 1000;
       const rebindEligible = Date.now() >= nextRebindMs;
@@ -106,7 +105,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         res: NextResponse.json(
           {
             error: "DEVICE_MISMATCH",
-            message: "Key is bound to another device",
+            message: "Key is bound to another device (" + (row.bound_device_label ?? "Another phone") + ")",
             boundDeviceLabel: row.bound_device_label ?? "Another device",
             rebindEligible,
             nextRebindAt: new Date(nextRebindMs).toISOString(),
@@ -124,7 +123,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       return { kind: "error" as const, res: authError("PLAN_EXPIRED", "Key has expired", 403) };
     }
 
-    // First-time activation OR same key + same device + same account (reinstall) -> no rebind consumed
+    // Ensure device row exists under the key owner's account
+    const devRes = await client.query<{ id: string }>(
+      `INSERT INTO devices (account_id, device_hash, device_label, last_seen_at)
+       VALUES ($1, $2, $3, NOW())
+       ON CONFLICT (account_id, device_hash) DO UPDATE
+         SET device_label = EXCLUDED.device_label,
+             last_seen_at = NOW()
+       RETURNING id`,
+      [row.owner_account_id, deviceHash, deviceLabel]
+    );
+    const deviceId = devRes.rows[0]!.id;
+
     if (row.status === "unused" || !expiresAt) {
       expiresAt = new Date(Date.now() + planSpec.durationSec * 1000);
       await client.query(
@@ -140,17 +150,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
          SET device_id = EXCLUDED.device_id,
              device_hash = EXCLUDED.device_hash,
              active = TRUE`,
-      [row.id, auth.ctx.deviceId, auth.ctx.deviceHash]
+      [row.id, deviceId, deviceHash]
     );
 
     await client.query(
       `INSERT INTO audit_logs (event_type, account_id, key_id, device_hash, meta_json)
        VALUES ('KEY_ACTIVATED', $1, $2, $3, $4::jsonb)`,
-      [auth.ctx.accountId, row.id, auth.ctx.deviceHash, JSON.stringify({ integrityStatus })]
+      [row.owner_account_id, row.id, deviceHash, JSON.stringify({ integrityStatus, deviceLabel })]
     );
 
     return {
       kind: "ok" as const,
+      accountId: row.owner_account_id,
       keyId: row.id,
       plan: row.plan,
       expiresAt,
@@ -166,9 +177,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const nowSec = Math.floor(Date.now() / 1000);
   const expSec = Math.floor(txResult.expiresAt.getTime() / 1000);
   const token = signTokenV2({
-    a: auth.ctx.accountId,
+    a: txResult.accountId,
     k: txResult.keyId,
-    d: auth.ctx.deviceHash,
+    d: deviceHash,
     p: txResult.plan,
     f: [...txResult.features],
     iat: nowSec,
