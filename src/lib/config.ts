@@ -76,3 +76,5 @@ export const MEDIA_CONFIG = {
   demoVideoUrl: process.env.NEXT_PUBLIC_DEMO_VIDEO_URL ?? "",
 } as const;
 
+export const DEVELOPER_EMAIL = "theonlynivash@gmail.com";
+

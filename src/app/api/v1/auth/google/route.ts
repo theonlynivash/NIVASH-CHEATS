@@ -2,11 +2,12 @@ import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { SESSION_COOKIE_NAME, sha256Hex } from "@/lib/authGuard";
-import { DURATIONS, LIMITS } from "@/lib/config";
+import { DEVELOPER_EMAIL, DURATIONS, LIMITS, PLANS } from "@/lib/config";
 import { withTransaction } from "@/lib/db";
 import { deriveDeviceHash } from "@/lib/device";
 import { verifyGoogleIdToken } from "@/lib/googleAuth";
 import { checkRateLimit, extractClientIp, hashIp } from "@/lib/rateLimit";
+import { signTokenV2 } from "@/lib/tokens";
 
 const GoogleAuthSchema = z.object({
   idToken: z.string().min(20),
@@ -95,6 +96,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return account;
   });
 
+  const isDeveloper = result.email.toLowerCase() === DEVELOPER_EMAIL;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const devExpSec = nowSec + 365 * 86400;
+  const devToken = isDeveloper
+    ? signTokenV2({
+        a: result.id,
+        k: "00000000-0000-0000-0000-000000000000",
+        d: deviceHash,
+        p: "monthly",
+        f: [...PLANS.monthly.features],
+        iat: nowSec,
+        exp: devExpSec,
+        g: PLANS.monthly.graceSec,
+      })
+    : undefined;
+
   const res = NextResponse.json(
     {
       session: rawSession,
@@ -105,6 +122,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         email: result.email,
         displayName: result.display_name,
       },
+      ...(devToken
+        ? {
+            token: devToken,
+            plan: "monthly",
+            tokenExpiresAt: new Date(devExpSec * 1000).toISOString(),
+            features: PLANS.monthly.features,
+          }
+        : {}),
     },
     { status: 200, headers: { "Cache-Control": "no-store" } }
   );
