@@ -31,7 +31,7 @@ export default function TermsPage() {
       <h2>Governing law &amp; contact</h2>
       <p>
         These terms are governed by the laws of India. Support contact:{" "}
-        <a href="mailto:support@nivash-keys.example">support@nivash-keys.example</a>.
+        <a href="mailto:theonlynivash@gmail.com">theonlynivash@gmail.com</a>.
       </p>
     </>
   );

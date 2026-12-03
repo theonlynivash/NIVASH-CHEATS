@@ -5,7 +5,7 @@ export default function RefundPage() {
       <p>
         If a paid key has not been activated, or if the core overlay fails to launch on your device
         within 24 hours of purchase, email{" "}
-        <a href="mailto:support@nivash-keys.example">support@nivash-keys.example</a> with your order
+        <a href="mailto:theonlynivash@gmail.com">theonlynivash@gmail.com</a> with your order
         ID for a full refund.
       </p>
       <p>
